@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import {
   LayoutDashboard, FileText, CopyCheck, CheckSquare, ShieldCheck,
-  FlaskConical, FileDown, Users, UserPlus, LogOut, Menu, ScanSearch, Settings
+  FlaskConical, FileDown, Users, UserPlus, LogOut, Menu, ScanSearch, Settings, Activity
 } from 'lucide-react';
 import { AuthUser } from '../api';
 import OverviewPage from './OverviewPage';
@@ -13,6 +13,7 @@ import PolicyManagementPage from './PolicyManagementPage';
 import PolicyPlaygroundPage from './PolicyPlaygroundPage';
 import EmployeesAndReportsPage from './EmployeesAndReportsPage';
 import NewEmployeePage from './NewEmployeePage';
+import ActivityLogPage from './ActivityLogPage';
 import SettingsPage from './SettingsPage';
 import ThemeToggle from '../components/ThemeToggle';
 
@@ -26,6 +27,7 @@ const AUDITOR_NAV = [
   { id: 'playground', label: 'Policy Playground', icon: FlaskConical },
   { id: 'employees', label: 'Employee Management', icon: Users },
   { id: 'new-employee', label: 'New Employee', icon: UserPlus },
+  { id: 'activity', label: 'Activity Log', icon: Activity },
   { id: 'reports', label: 'Reports & Export', icon: FileDown },
   { id: 'settings', label: 'Settings', icon: Settings },
 ];
@@ -127,6 +129,9 @@ export default function AuditorDashboardPage({
         {activeTab === 'playground' && <PolicyPlaygroundPage />}
         {activeTab === 'employees' && <EmployeesAndReportsPage mode="employees" />}
         {activeTab === 'new-employee' && <NewEmployeePage onCreated={() => setActiveTab('employees')} />}
+        {activeTab === 'activity' && (
+          <ActivityLogPage user={user} onInspectClaim={id => navigate('receipt-review', id)} />
+        )}
         {activeTab === 'reports' && <EmployeesAndReportsPage mode="reports" />}
         {activeTab === 'settings' && (
           <SettingsPage user={user} onLogout={onLogout} onNavigateTab={tab => setActiveTab(tab)} />

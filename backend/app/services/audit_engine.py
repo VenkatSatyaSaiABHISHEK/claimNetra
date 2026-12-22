@@ -169,8 +169,32 @@ def run_claim_audit(db: Session, claim_id: int) -> List[AuditResult]:
             missing_reasons.append("Missing or invalid total amount")
         if _is_active(pmap, "business_purpose_required") and (not claim.business_purpose or not claim.reference_id):
             missing_reasons.append("P11: Missing business purpose or trip/project/client reference")
+        # Check amount verification: compare original receipt extracted amount vs submitted/modified claim amount
+        orig_amt = item.original_amount
+        if orig_amt is None and item.receipt and isinstance(item.receipt.raw_extraction, dict):
+            raw_tot = item.receipt.raw_extraction.get("total_amount")
+            if raw_tot is not None:
+                try:
+                    orig_amt = float(raw_tot)
+                except (TypeError, ValueError):
+                    orig_amt = None
+
+        amount_mismatch_msg = None
+        if orig_amt is not None and item.total_amount is not None and abs(float(orig_amt) - float(item.total_amount)) > 0.01:
+            diff_amt = float(item.total_amount) - float(orig_amt)
+            direction = "higher" if diff_amt > 0 else "lower"
+            amount_mismatch_msg = (
+                f"Amount mismatch: Original receipt amount is ₹{orig_amt:,.2f}, "
+                f"but claimed amount is ₹{item.total_amount:,.2f} "
+                f"(₹{abs(diff_amt):,.2f} {direction}). Flagged for auditor verification."
+            )
+            secondary.append(amount_mismatch_msg)
+
         if _check_amount_words_mismatch(item.total_amount, item.amount_in_words):
             missing_reasons.append("Amount in words differs from amount in figures")
+
+        if amount_mismatch_msg:
+            missing_reasons.append(amount_mismatch_msg)
 
         # P2: Receipt required above 200
         if _is_active(pmap, "receipt_required_above") and not item.has_receipt:

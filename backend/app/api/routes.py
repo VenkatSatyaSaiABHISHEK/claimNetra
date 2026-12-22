@@ -20,8 +20,10 @@ from app.core.database import get_db
 from app.models.models import (
     Employee, EmployeeActionLog, CompanySetting, TripProjectClient, Policy, PolicyVersion,
     Claim, Receipt, ExtractedField, ExpenseLineItem,
-    AuditResult, DuplicateMatch, ApprovalHistory, ReviewerComment
+    AuditResult, DuplicateMatch, ApprovalHistory, ReviewerComment,
+    ActivityLog, ClaimChangeHistory,
 )
+from app.services.activity import log_activity, utc_now_naive
 from app.services.extraction import compute_phash, extract_receipt_data
 from app.services.audit_engine import run_claim_audit
 from app.services.reports import generate_claims_csv, generate_claims_pdf
@@ -288,6 +290,16 @@ def register_employee(payload: RegisterRequest, db: Session = Depends(get_db)):
         actor_name=full_name,
         details="Self-registered via onboarding form; awaiting admin approval.",
     ))
+    log_activity(
+        db,
+        action_type="REGISTER",
+        description=f"New employee registered: {full_name} ({emp.id}) — status PENDING.",
+        user_id=emp.id,
+        user_name=full_name,
+        user_role="employee",
+        status="SUCCESS",
+        details={"email": email, "department": department, "designation": designation},
+    )
     db.commit()
     db.refresh(emp)
     return {
@@ -324,7 +336,16 @@ def login(payload: LoginRequest, db: Session = Depends(get_db)):
             detail="Your account has been deactivated. Please contact your administrator.",
         )
 
-    emp.last_login_at = datetime.utcnow()
+    emp.last_login_at = utc_now_naive()
+    log_activity(
+        db,
+        action_type="LOGIN",
+        description=f"{emp.name} ({emp.id}) signed in.",
+        user_id=emp.id,
+        user_name=emp.name,
+        user_role=emp.role or derive_role_from_designation(emp.designation),
+        status="SUCCESS",
+    )
     db.commit()
     db.refresh(emp)
 
@@ -337,6 +358,19 @@ def login(payload: LoginRequest, db: Session = Depends(get_db)):
         "user": user_info,
         "redirect_to": redirect_to,
     }
+
+
+@router.post("/auth/logout")
+def logout(user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+    log_activity(
+        db,
+        action_type="LOGOUT",
+        description=f"{user['name']} ({user['sub']}) signed out.",
+        user=user,
+        status="SUCCESS",
+    )
+    db.commit()
+    return {"message": "Logged out successfully."}
 
 
 @router.get("/auth/me")
@@ -1020,6 +1054,15 @@ def create_claim(payload: ClaimCreate, user: dict = Depends(get_current_user), d
         action="SUBMITTED",
         comment="Claim created.",
     ))
+    log_activity(
+        db,
+        action_type="CLAIM_SUBMITTED",
+        description=f"Claim {claim.claim_number} created for {target_emp_id}.",
+        user=user,
+        claim_id=claim.id,
+        status="SUCCESS",
+        details={"reference_id": claim.reference_id, "business_purpose": claim.business_purpose},
+    )
     db.commit()
     db.refresh(claim)
     return claim
@@ -1087,8 +1130,21 @@ def add_line_item(claim_id: int, payload: LineItemCreateOrUpdate, user: dict = D
         raise HTTPException(status_code=404, detail="Claim not found")
     _assert_claim_access(claim, user)
 
-    item = ExpenseLineItem(claim_id=claim_id, **payload.model_dump())
+    data = payload.model_dump()
+    if data.get("total_amount") is not None:
+        data["original_amount"] = data["total_amount"]
+    item = ExpenseLineItem(claim_id=claim_id, **data)
     db.add(item)
+    db.flush()
+    log_activity(
+        db,
+        action_type="LINE_ITEM_ADDED",
+        description=f"Added {item.category} item (₹{item.total_amount or 0:,.2f}) to claim {claim.claim_number}.",
+        user=user,
+        claim_id=claim_id,
+        status="SUCCESS",
+        details={"line_item_id": item.id, "original_amount": item.original_amount, "category": item.category},
+    )
     db.commit()
     db.refresh(item)
     return item
@@ -1100,11 +1156,74 @@ def update_line_item(item_id: int, payload: LineItemCreateOrUpdate, user: dict =
     if not item:
         raise HTTPException(status_code=404, detail="Line item not found")
     claim = db.query(Claim).filter(Claim.id == item.claim_id).first()
-    if claim:
-        _assert_claim_access(claim, user)
+    if claim and user.get("role") != "auditor" and claim.employee_id != user.get("sub"):
+        log_activity(
+            db,
+            action_type="UNAUTHORIZED_MODIFICATION",
+            description=f"Blocked unauthorized edit attempt on claim {claim.claim_number} (line item #{item.id}).",
+            user=user,
+            claim_id=claim.id,
+            status="DENIED",
+        )
+        db.commit()
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="You can only access your own claims")
 
-    for k, v in payload.model_dump().items():
-        setattr(item, k, v)
+    # Preserve original_amount verbatim if not yet set
+    if item.original_amount is None and item.total_amount is not None:
+        item.original_amount = item.total_amount
+
+    changes = []
+    amount_mismatch = False
+    updates = payload.model_dump()
+    for k, new_val in updates.items():
+        if k == "original_amount":
+            continue
+        old_val = getattr(item, k, None)
+        if str(old_val) != str(new_val) and not (old_val is None and new_val == ""):
+            is_mismatch = False
+            if k == "total_amount" and item.original_amount is not None and new_val is not None:
+                if abs(float(new_val) - float(item.original_amount)) > 0.01:
+                    is_mismatch = True
+                    amount_mismatch = True
+            db.add(ClaimChangeHistory(
+                claim_id=item.claim_id,
+                line_item_id=item.id,
+                field_name=k,
+                previous_value=str(old_val) if old_val is not None else None,
+                new_value=str(new_val) if new_val is not None else None,
+                changed_by_id=user["sub"],
+                changed_by_name=user["name"],
+                changed_by_role=user["role"],
+                is_amount_mismatch=is_mismatch,
+                created_at=utc_now_naive(),
+            ))
+            changes.append({"field": k, "old": str(old_val), "new": str(new_val)})
+            setattr(item, k, new_val)
+
+    # Recalculate claim total_claimed
+    if claim:
+        all_items = db.query(ExpenseLineItem).filter(ExpenseLineItem.claim_id == claim.id).all()
+        claim.total_claimed = round(sum(float(i.total_amount or 0.0) for i in all_items), 2)
+
+    if changes:
+        desc = (
+            f"Modified {len(changes)} field(s) on claim {claim.claim_number if claim else item.claim_id}."
+            + (f" AMOUNT MISMATCH vs original ₹{item.original_amount:,.2f}!" if amount_mismatch and item.original_amount is not None else "")
+        )
+        log_activity(
+            db,
+            action_type="CLAIM_MODIFIED",
+            description=desc,
+            user=user,
+            claim_id=item.claim_id,
+            status="FLAGGED" if amount_mismatch else "SUCCESS",
+            details={
+                "line_item_id": item.id,
+                "original_amount": item.original_amount,
+                "new_amount": item.total_amount,
+                "changes": changes,
+            },
+        )
     db.commit()
     db.refresh(item)
     return item
@@ -1181,6 +1300,7 @@ async def upload_receipt(
         gst_amount=extracted.gst_amount,
         amount_excl_gst=excl_gst,
         total_amount=extracted.total_amount,
+        original_amount=extracted.total_amount,
         amount_in_words=extracted.amount_in_words,
         currency=extracted.currency or "INR",
         employee_name_on_bill=extracted.employee_name,
@@ -1195,6 +1315,21 @@ async def upload_receipt(
         confidence_json=extracted.field_confidence,
     )
     db.add(line_item)
+    log_activity(
+        db,
+        action_type="BILL_UPLOADED",
+        description=f"Uploaded receipt '{receipt.filename}' ({method}, lang: {extracted.detected_language or 'Unknown'}) to claim {claim.claim_number}.",
+        user=user,
+        claim_id=claim_id,
+        status="SUCCESS",
+        details={
+            "receipt_id": receipt.id,
+            "filename": receipt.filename,
+            "extraction_method": method,
+            "original_amount": extracted.total_amount,
+            "detected_language": extracted.detected_language,
+        },
+    )
     db.commit()
     db.refresh(receipt)
     return {"receipt_id": receipt.id, "extraction_method": method, "extracted": extracted.model_dump(), "line_item_id": line_item.id}
@@ -1275,7 +1410,25 @@ def audit_claim(claim_id: int, user: dict = Depends(get_current_user), db: Sessi
     _assert_claim_access(claim, user)
 
     results = run_claim_audit(db, claim_id)
-    return {"claim_id": claim_id, "results_count": len(results), "results": results}
+    serialized = [
+        {
+            "id": r.id,
+            "claim_id": r.claim_id,
+            "line_item_id": r.line_item_id,
+            "primary_status": r.primary_status,
+            "policy_id": r.policy_id,
+            "claimed_amount": r.claimed_amount,
+            "allowed_amount": r.allowed_amount,
+            "difference": r.difference,
+            "explanation": r.explanation,
+            "required_action": r.required_action,
+            "supporting_evidence": r.supporting_evidence,
+            "secondary_findings": r.secondary_findings,
+            "audited_at": str(r.audited_at),
+        }
+        for r in results
+    ]
+    return {"claim_id": claim_id, "results_count": len(serialized), "results": serialized}
 
 
 # ---------------- Auditor-Only Audit, Duplicate, Approval, Policy & Reports ----------------
@@ -1383,6 +1536,15 @@ def resolve_duplicate(
         raise HTTPException(status_code=404, detail="Duplicate match not found")
     m.status = payload.action
     m.reviewer_note = payload.reviewer_note
+    log_activity(
+        db,
+        action_type="DUPLICATE_RESOLVED",
+        description=f"Duplicate match #{m.id} marked as {payload.action}.",
+        user=auditor,
+        claim_id=m.claim_id,
+        status="SUCCESS",
+        details={"match_id": m.id, "resolution": payload.action, "note": payload.reviewer_note},
+    )
     db.commit()
     return m
 
@@ -1424,6 +1586,15 @@ def make_decision(
             author_name=actor_name,
             comment=payload.comment,
         ))
+    log_activity(
+        db,
+        action_type=f"CLAIM_{payload.action}",
+        description=f"Claim {claim.claim_number} marked {payload.action} by {actor_name}.",
+        user=auditor,
+        claim_id=claim_id,
+        status="SUCCESS",
+        details={"decision": payload.action, "comment": payload.comment},
+    )
     db.commit()
     return {"claim_id": claim_id, "status": claim.status}
 
@@ -1442,6 +1613,14 @@ def create_policy(payload: PolicyCreate, auditor: dict = Depends(require_auditor
         changed_by=auditor["name"],
         change_note="Created new policy",
     ))
+    log_activity(
+        db,
+        action_type="ADMIN_POLICY_CREATED",
+        description=f"Policy {p.policy_code} ({p.title}) created by {auditor['name']}.",
+        user=auditor,
+        status="SUCCESS",
+        details={"policy_code": p.policy_code, "limit_value": p.limit_value},
+    )
     db.commit()
     db.refresh(p)
     return p
@@ -1555,6 +1734,114 @@ def export_csv(
         media_type="text/csv",
         headers={"Content-Disposition": f"attachment; filename=claimnetra_{report_type}_report.csv"},
     )
+
+
+@router.get("/activity-logs")
+def list_activity_logs(
+    employee_id: Optional[str] = Query(None),
+    claim_id: Optional[int] = Query(None),
+    action_type: Optional[str] = Query(None),
+    date_from: Optional[date] = Query(None),
+    date_to: Optional[date] = Query(None),
+    limit: int = Query(200, ge=1, le=500),
+    user: dict = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Append-only activity logs. Employees see ONLY their own records; auditors/admins see company-wide."""
+    q = db.query(ActivityLog)
+    if user.get("role") != "auditor":
+        q = q.filter(ActivityLog.user_id == user["sub"])
+    elif employee_id:
+        q = q.filter(ActivityLog.user_id == employee_id.strip().upper())
+
+    if claim_id is not None:
+        q = q.filter(ActivityLog.claim_id == claim_id)
+    if action_type:
+        q = q.filter(ActivityLog.action_type == action_type.strip().upper())
+    if date_from:
+        q = q.filter(ActivityLog.created_at >= datetime.combine(date_from, datetime.min.time()))
+    if date_to:
+        q = q.filter(ActivityLog.created_at <= datetime.combine(date_to, datetime.max.time()))
+
+    rows = q.order_by(ActivityLog.created_at.desc(), ActivityLog.id.desc()).limit(limit).all()
+    return [
+        {
+            "id": r.id,
+            "user_id": r.user_id,
+            "user_name": r.user_name,
+            "user_role": r.user_role,
+            "action_type": r.action_type,
+            "description": r.description,
+            "claim_id": r.claim_id,
+            "status": r.status,
+            "details": r.details_json,
+            "created_at": str(r.created_at),
+        }
+        for r in rows
+    ]
+
+
+@router.get("/claims/{claim_id}/history")
+def get_claim_change_history(
+    claim_id: int,
+    user: dict = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Return preserved original amounts, current amounts, receipt URLs, and full change history."""
+    claim = db.query(Claim).filter(Claim.id == claim_id).first()
+    if not claim:
+        raise HTTPException(status_code=404, detail="Claim not found")
+    _assert_claim_access(claim, user)
+
+    changes = (
+        db.query(ClaimChangeHistory)
+        .filter(ClaimChangeHistory.claim_id == claim_id)
+        .order_by(ClaimChangeHistory.created_at.desc(), ClaimChangeHistory.id.desc())
+        .all()
+    )
+    items_summary = []
+    for it in claim.line_items:
+        orig = it.original_amount
+        if orig is None and it.receipt and isinstance(it.receipt.raw_extraction, dict):
+            raw_tot = it.receipt.raw_extraction.get("total_amount")
+            if raw_tot is not None:
+                try:
+                    orig = float(raw_tot)
+                except (TypeError, ValueError):
+                    orig = None
+        curr = it.total_amount
+        mismatch = (orig is not None and curr is not None and abs(float(orig) - float(curr)) > 0.01)
+        items_summary.append({
+            "line_item_id": it.id,
+            "vendor_name": it.vendor_name,
+            "category": it.category,
+            "original_amount": orig,
+            "current_amount": curr,
+            "difference": round(float(curr) - float(orig), 2) if (orig is not None and curr is not None) else None,
+            "is_amount_mismatch": mismatch,
+            "receipt_url": f"/api/receipts/{it.receipt_id}/file" if it.receipt_id else None,
+        })
+
+    return {
+        "claim_id": claim.id,
+        "claim_number": claim.claim_number,
+        "items": items_summary,
+        "changes": [
+            {
+                "id": ch.id,
+                "line_item_id": ch.line_item_id,
+                "field_name": ch.field_name,
+                "previous_value": ch.previous_value,
+                "new_value": ch.new_value,
+                "changed_by_id": ch.changed_by_id,
+                "changed_by_name": ch.changed_by_name,
+                "changed_by_role": ch.changed_by_role,
+                "is_amount_mismatch": ch.is_amount_mismatch,
+                "created_at": str(ch.created_at),
+            }
+            for ch in changes
+        ],
+    }
 
 
 @router.get("/reports/pdf")

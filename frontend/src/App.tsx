@@ -84,7 +84,12 @@ export default function App() {
     syncPath(redirectTo, true);
   };
 
-  const handleLogout = () => {
+  const handleLogout = async () => {
+    try {
+      await api.post('/auth/logout');
+    } catch {
+      // proceed with client logout even if token already expired
+    }
     clearStoredAuth();
     setUser(null);
     syncPath('/login', true);

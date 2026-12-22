@@ -1,11 +1,12 @@
 import React, { useEffect, useState } from 'react';
 import {
-  LayoutDashboard, PlusCircle, FileText, ScanSearch, LogOut, Menu,
+  LayoutDashboard, PlusCircle, FileText, ScanSearch, LogOut, Menu, Activity,
   Clock, CheckCircle2, XCircle, AlertTriangle, IndianRupee, ShieldCheck, Settings
 } from 'lucide-react';
 import { api, AuthUser, STATUS_COLORS } from '../api';
 import NewClaimPage from './NewClaimPage';
 import ReceiptReviewPage from './ReceiptReviewPage';
+import ActivityLogPage from './ActivityLogPage';
 import SettingsPage from './SettingsPage';
 import ThemeToggle from '../components/ThemeToggle';
 
@@ -14,6 +15,7 @@ const EMPLOYEE_NAV = [
   { id: 'new-claim', label: 'Submit Claim', icon: PlusCircle },
   { id: 'my-claims', label: 'My Claims', icon: FileText },
   { id: 'feedback', label: 'Receipt & AI Feedback', icon: ScanSearch },
+  { id: 'activity', label: 'Activity Log', icon: Activity },
   { id: 'settings', label: 'Settings', icon: Settings },
 ];
 
@@ -300,6 +302,9 @@ export default function EmployeeDashboardPage({
 
         {activeTab === 'feedback' && (
           <ReceiptReviewPage claimId={selectedClaimId} />
+        )}
+        {activeTab === 'activity' && (
+          <ActivityLogPage user={user} onInspectClaim={inspectClaim} />
         )}
         {activeTab === 'settings' && (
           <SettingsPage user={user} onLogout={onLogout} />

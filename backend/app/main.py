@@ -57,6 +57,7 @@ def on_startup():
             "ALTER TABLE receipts ADD COLUMN language_status VARCHAR(40) DEFAULT 'PENDING'",
             "ALTER TABLE receipts ADD COLUMN original_text TEXT",
             "ALTER TABLE receipts ADD COLUMN translated_text TEXT",
+            "ALTER TABLE expense_line_items ADD COLUMN original_amount FLOAT",
         ):
             try:
                 conn.execute(text(col_sql))

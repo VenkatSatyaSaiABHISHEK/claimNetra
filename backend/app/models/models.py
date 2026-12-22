@@ -182,6 +182,7 @@ class ExpenseLineItem(Base):
     gst_amount = Column(Float, nullable=True)
     amount_excl_gst = Column(Float, nullable=True)
     total_amount = Column(Float, nullable=True)
+    original_amount = Column(Float, nullable=True)  # Preserved verbatim from original receipt/initial entry
     amount_in_words = Column(String(255), nullable=True)
     currency = Column(String(16), default="INR")
     employee_name_on_bill = Column(String(120), nullable=True)
@@ -262,3 +263,34 @@ class ReviewerComment(Base):
     created_at = Column(DateTime, default=datetime.utcnow)
 
     claim = relationship("Claim", back_populates="comments")
+
+
+class ActivityLog(Base):
+    __tablename__ = "activity_logs"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    user_id = Column(String(16), nullable=True, index=True)
+    user_name = Column(String(120), nullable=True)
+    user_role = Column(String(40), nullable=True)
+    action_type = Column(String(64), nullable=False, index=True)
+    description = Column(Text, nullable=False)
+    claim_id = Column(Integer, ForeignKey("claims.id"), nullable=True, index=True)
+    status = Column(String(24), default="SUCCESS")  # SUCCESS | FLAGGED | DENIED
+    details_json = Column(JSON, nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False, index=True)
+
+
+class ClaimChangeHistory(Base):
+    __tablename__ = "claim_change_history"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    claim_id = Column(Integer, ForeignKey("claims.id"), nullable=False, index=True)
+    line_item_id = Column(Integer, ForeignKey("expense_line_items.id"), nullable=True, index=True)
+    field_name = Column(String(64), nullable=False)
+    previous_value = Column(Text, nullable=True)
+    new_value = Column(Text, nullable=True)
+    changed_by_id = Column(String(16), nullable=False)
+    changed_by_name = Column(String(120), nullable=False)
+    changed_by_role = Column(String(40), nullable=False)
+    is_amount_mismatch = Column(Boolean, default=False)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False, index=True)
