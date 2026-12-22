@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import {
-  LayoutDashboard, PlusCircle, FileText, ScanSearch, LogOut, Menu, Activity,
+  LayoutDashboard, PlusCircle, FileText, ScanSearch, LogOut, Menu, X, Activity,
   Clock, CheckCircle2, XCircle, AlertTriangle, IndianRupee, ShieldCheck, Settings
 } from 'lucide-react';
 import { api, AuthUser, STATUS_COLORS } from '../api';
@@ -29,6 +29,7 @@ export default function EmployeeDashboardPage({
   const [activeTab, setActiveTab] = useState('overview');
   const [selectedClaimId, setSelectedClaimId] = useState<number | null>(null);
   const [collapsed, setCollapsed] = useState(false);
+  const [mobileOpen, setMobileOpen] = useState(false);
   const [summary, setSummary] = useState<any>(null);
   const [claims, setClaims] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
@@ -69,9 +70,70 @@ export default function EmployeeDashboardPage({
     { label: 'Total Claimed', value: `₹${Number(summary.total_claimed).toLocaleString('en-IN')}`, icon: IndianRupee, color: 'text-slate-700 bg-slate-100' },
   ] : [];
 
+  const handleSelectTab = (tabId: string) => {
+    setActiveTab(tabId);
+    setMobileOpen(false);
+  };
+
   return (
-    <div className="min-h-screen flex bg-slate-50 text-slate-900">
-      <aside className={`${collapsed ? 'w-16' : 'w-64'} bg-slate-900 text-slate-200 flex flex-col transition-all duration-200 shrink-0`}>
+    <div className="min-h-screen flex bg-slate-50 text-slate-900 overflow-x-hidden">
+      {mobileOpen && (
+        <div className="fixed inset-0 z-50 md:hidden flex">
+          <div
+            className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs"
+            onClick={() => setMobileOpen(false)}
+          />
+          <aside className="relative w-72 max-w-[85vw] bg-slate-900 text-slate-200 flex flex-col h-full shadow-2xl z-10">
+            <div className="h-16 flex items-center justify-between px-4 border-b border-slate-800">
+              <div className="flex items-center gap-2">
+                <ShieldCheck className="w-5 h-5 text-indigo-400" />
+                <span className="text-lg font-bold tracking-tight text-white">ClaimNetra</span>
+              </div>
+              <button
+                onClick={() => setMobileOpen(false)}
+                aria-label="Close navigation menu"
+                className="p-1.5 rounded hover:bg-slate-800 text-slate-400"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="px-4 py-3 border-b border-slate-800">
+              <div className="text-[11px] uppercase tracking-wider text-indigo-300 font-semibold">Employee Portal</div>
+              <div className="text-sm font-medium text-white truncate mt-0.5">{user.name}</div>
+              <div className="text-xs text-slate-400 truncate">{user.department} • {user.id}</div>
+            </div>
+            <nav className="flex-1 py-4 space-y-1 px-2 overflow-y-auto">
+              {EMPLOYEE_NAV.map(item => {
+                const Icon = item.icon;
+                const active = activeTab === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    onClick={() => handleSelectTab(item.id)}
+                    className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition ${
+                      active ? 'bg-indigo-600 text-white' : 'text-slate-300 hover:bg-slate-800 hover:text-white'
+                    }`}
+                  >
+                    <Icon className="w-4 h-4 shrink-0" />
+                    <span>{item.label}</span>
+                  </button>
+                );
+              })}
+            </nav>
+            <div className="p-3 border-t border-slate-800">
+              <button
+                onClick={onLogout}
+                className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-lg text-sm font-medium text-slate-300 hover:bg-slate-800 hover:text-white transition"
+              >
+                <LogOut className="w-4 h-4" />
+                <span>Sign Out</span>
+              </button>
+            </div>
+          </aside>
+        </div>
+      )}
+
+      <aside className={`hidden md:flex ${collapsed ? 'w-16' : 'w-64'} bg-slate-900 text-slate-200 flex-col transition-all duration-200 shrink-0`}>
         <div className="h-16 flex items-center justify-between px-4 border-b border-slate-800">
           {!collapsed && (
             <div className="flex items-center gap-2">
@@ -123,20 +185,30 @@ export default function EmployeeDashboardPage({
       </aside>
 
       <div className="flex-1 flex flex-col min-w-0">
-        <header className="h-16 bg-white border-b border-slate-200 px-4 md:px-8 flex items-center justify-between gap-4 shrink-0">
-          <div className="min-w-0">
-            <div className="text-sm font-semibold text-slate-900 truncate">ClaimNetra — Employee Portal</div>
-            <div className="text-xs text-slate-500 truncate">{user.name} • {user.department}</div>
+        <header className="h-16 bg-white border-b border-slate-200 px-3 sm:px-4 md:px-8 flex items-center justify-between gap-2 sm:gap-4 shrink-0">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <button
+              type="button"
+              onClick={() => setMobileOpen(true)}
+              aria-label="Open navigation menu"
+              className="md:hidden p-2 -ml-1 rounded-lg text-slate-600 hover:bg-slate-100 shrink-0"
+            >
+              <Menu className="w-5 h-5" />
+            </button>
+            <div className="min-w-0">
+              <div className="text-sm font-semibold text-slate-900 truncate">ClaimNetra — Employee Portal</div>
+              <div className="text-xs text-slate-500 truncate">{user.name} • {user.department}</div>
+            </div>
           </div>
           <div className="flex items-center gap-2 shrink-0">
             <ThemeToggle />
             <button
               type="button"
               onClick={onLogout}
-              className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-sm font-medium text-slate-700 bg-white border border-slate-300 hover:bg-rose-50 hover:text-rose-700 hover:border-rose-200 transition shrink-0"
+              className="inline-flex items-center gap-2 px-2.5 sm:px-3.5 py-2 rounded-lg text-sm font-medium text-slate-700 bg-white border border-slate-300 hover:bg-rose-50 hover:text-rose-700 hover:border-rose-200 transition shrink-0"
             >
               <LogOut className="w-4 h-4" />
-              <span>Logout</span>
+              <span className="hidden sm:inline">Logout</span>
             </button>
           </div>
         </header>

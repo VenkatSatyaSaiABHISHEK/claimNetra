@@ -5,7 +5,10 @@ from pathlib import Path
 from typing import Optional, List, Dict, Any
 import cv2
 import numpy as np
-import fitz  # PyMuPDF
+try:
+    import fitz  # PyMuPDF
+except ImportError:
+    fitz = None
 from pydantic import BaseModel, Field
 from app.core.config import settings
 
