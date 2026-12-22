@@ -1,0 +1,217 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* Smooth subtle theme transition */
+body,
+header,
+main,
+aside,
+table,
+input,
+select,
+textarea {
+  transition: background-color 150ms ease, color 150ms ease, border-color 150ms ease;
+}
+
+html.dark {
+  color-scheme: dark;
+}
+
+/* Global Dark Mode surface overrides — keeps every page, card, form, table, modal & alert consistent */
+html.dark body {
+  background-color: #0f172a;
+  color: #f1f5f9;
+}
+
+html.dark .bg-white {
+  background-color: #1e293b;
+}
+
+html.dark .bg-slate-50 {
+  background-color: #0f172a;
+}
+
+html.dark .bg-slate-100 {
+  background-color: #334155;
+}
+
+html.dark .bg-slate-200 {
+  background-color: #475569;
+}
+
+html.dark .hover\:bg-slate-50:hover {
+  background-color: #273449;
+}
+
+html.dark .hover\:bg-slate-100:hover {
+  background-color: #334155;
+}
+
+/* Typography */
+html.dark .text-slate-900 {
+  color: #f8fafc;
+}
+
+html.dark .text-slate-800 {
+  color: #f1f5f9;
+}
+
+html.dark .text-slate-700 {
+  color: #e2e8f0;
+}
+
+html.dark .text-slate-600 {
+  color: #cbd5e1;
+}
+
+html.dark .text-slate-500 {
+  color: #94a3b8;
+}
+
+html.dark .text-slate-400 {
+  color: #94a3b8;
+}
+
+html.dark .text-indigo-600,
+html.dark .text-indigo-700 {
+  color: #818cf8;
+}
+
+html.dark .text-emerald-700,
+html.dark .text-emerald-800 {
+  color: #6ee7b7;
+}
+
+html.dark .text-rose-700,
+html.dark .text-rose-800 {
+  color: #fda4af;
+}
+
+html.dark .text-amber-800 {
+  color: #fcd34d;
+}
+
+html.dark .text-sky-800 {
+  color: #7dd3fc;
+}
+
+html.dark .text-orange-700,
+html.dark .text-orange-800 {
+  color: #fdba74;
+}
+
+html.dark .text-purple-800 {
+  color: #d8b4fe;
+}
+
+/* Borders & Dividers */
+html.dark .border-slate-100,
+html.dark .border-slate-200,
+html.dark .border-slate-300 {
+  border-color: #334155;
+}
+
+html.dark .divide-slate-100 > :not([hidden]) ~ :not([hidden]),
+html.dark .divide-slate-200 > :not([hidden]) ~ :not([hidden]) {
+  border-color: #334155;
+}
+
+/* Alerts & Status Badges */
+html.dark .bg-emerald-50,
+html.dark .bg-emerald-100 {
+  background-color: rgba(16, 185, 129, 0.16);
+}
+
+html.dark .border-emerald-200 {
+  border-color: rgba(16, 185, 129, 0.35);
+}
+
+html.dark .bg-amber-50,
+html.dark .bg-amber-100 {
+  background-color: rgba(245, 158, 11, 0.16);
+}
+
+html.dark .border-amber-200,
+html.dark .border-amber-300 {
+  border-color: rgba(245, 158, 11, 0.35);
+}
+
+html.dark .bg-rose-50,
+html.dark .bg-rose-100 {
+  background-color: rgba(244, 63, 94, 0.16);
+}
+
+html.dark .border-rose-200 {
+  border-color: rgba(244, 63, 94, 0.35);
+}
+
+html.dark .bg-sky-50,
+html.dark .bg-sky-100 {
+  background-color: rgba(14, 165, 233, 0.16);
+}
+
+html.dark .border-sky-200 {
+  border-color: rgba(14, 165, 233, 0.35);
+}
+
+html.dark .bg-orange-100 {
+  background-color: rgba(249, 115, 22, 0.16);
+}
+
+html.dark .border-orange-200 {
+  border-color: rgba(249, 115, 22, 0.35);
+}
+
+html.dark .bg-purple-100 {
+  background-color: rgba(168, 85, 247, 0.16);
+}
+
+html.dark .border-purple-200 {
+  border-color: rgba(168, 85, 247, 0.35);
+}
+
+html.dark .bg-indigo-50,
+html.dark .bg-indigo-100 {
+  background-color: rgba(99, 102, 241, 0.18);
+}
+
+/* Form controls */
+html.dark input,
+html.dark select,
+html.dark textarea {
+  background-color: #0f172a;
+  color: #f8fafc;
+  border-color: #475569;
+}
+
+html.dark input::placeholder,
+html.dark textarea::placeholder {
+  color: #64748b;
+}
+
+html.dark input:disabled,
+html.dark select:disabled {
+  background-color: #1e293b;
+  color: #94a3b8;
+}
+
+/* Recharts dark mode readability */
+html.dark .recharts-text {
+  fill: #cbd5e1;
+}
+
+html.dark .recharts-cartesian-grid line {
+  stroke: #334155;
+}
+
+html.dark .recharts-default-tooltip {
+  background-color: #1e293b !important;
+  border-color: #334155 !important;
+  color: #f8fafc !important;
+}
+
+html.dark .recharts-tooltip-label,
+html.dark .recharts-tooltip-item {
+  color: #f8fafc !important;
+}
